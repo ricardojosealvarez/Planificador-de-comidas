@@ -16,14 +16,20 @@ const FOOD_GROUPS: readonly FoodGroup[] = [
 ];
 
 const GROUP_PATTERNS: Record<FoodGroup, readonly RegExp[]> = {
-  legumes: [/\b(legumbre|garbanzo|lenteja|alubia|judia|habichuela|hummus)\b/],
-  fish: [/\b(pescado|salmon|atun|merluza|melva|sardina|bacalao|chipiron|calamar|marisco|gamba)\b/],
+  legumes: [
+    /\b(legumbre|legumbres|garbanzo|garbanzos|lenteja|lentejas|alubia|alubias|judia|judias|habichuela|habichuelas|hummus)\b/,
+  ],
+  fish: [
+    /\b(pescado|salmon|atun|merluza|melva|sardina|sardinas|bacalao|chipiron|chipirones|calamar|calamares|marisco|gamba|gambas)\b/,
+  ],
   whiteMeat: [/\b(pollo|pavo|conejo)\b/],
-  eggs: [/\b(huevo|tortilla)\b/],
-  redMeat: [/\b(ternera|buey|cerdo|cordero|hamburguesa)\b/],
-  ultraProcessed: [/\b(embutido|chorizo|salchicha|bacon|beicon|bolleria|refresco)\b/],
+  eggs: [/\b(huevo|huevos|tortilla)\b/],
+  redMeat: [/\b(ternera|buey|cerdo|cordero|hamburguesa|hamburguesas)\b/],
+  ultraProcessed: [
+    /\b(embutido|embutidos|chorizo|salchicha|salchichas|bacon|beicon|bolleria|refresco|refrescos)\b/,
+  ],
   vegetables: [
-    /\b(verdura|hortaliza|tomate|lechuga|calabacin|zanahoria|pepino|pimiento|cebolla|berenjena)\b/,
+    /\b(verdura|verduras|hortaliza|hortalizas|tomate|lechuga|calabacin|zanahoria|pepino|pimiento|cebolla|berenjena|espinaca|espinacas|acelga|acelgas|brocoli|coliflor)\b/,
   ],
   cereals: [/\b(cereal|arroz|pasta|pan|quinoa|cuscus|avena)\b/],
   dairy: [/\b(lacteo|yogur|kefir|queso|leche)\b/],

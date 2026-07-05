@@ -5,6 +5,58 @@ import { sampleCatalog } from './sampleCatalog';
 const CATALOG_CACHE_KEY = 'meal-planner.catalog.v1';
 const GOOGLE_SHEETS_API_BASE_URL = 'https://sheets.googleapis.com/v4/spreadsheets';
 
+export interface CatalogCsvTexts {
+  readonly recipesText: string;
+  readonly ingredientsText: string;
+  readonly breakfastsText: string;
+  readonly snacksText: string;
+}
+
+const RECIPE_EXPORT_HEADERS = ['id', 'name', 'category', 'meal_type', 'servings', 'notes'] as const;
+const INGREDIENT_EXPORT_HEADERS = [
+  'ingredient_id',
+  'recipe_id',
+  'recipe_name',
+  'ingredient_name',
+  'category',
+  'quantity',
+  'unit',
+] as const;
+
+export function exportCatalogToCsvTexts(catalog: Catalog): CatalogCsvTexts {
+  const breakfastRecipes = catalog.recipes.filter((recipe) =>
+    recipe.allowedMealTypes.includes('breakfast'),
+  );
+  const snackRecipes = catalog.recipes.filter(
+    (recipe) =>
+      !recipe.allowedMealTypes.includes('breakfast') &&
+      recipe.allowedMealTypes.some((mealType) =>
+        ['morningSnack', 'afternoonSnack'].includes(mealType),
+      ),
+  );
+  const mainRecipes = catalog.recipes.filter(
+    (recipe) => !breakfastRecipes.includes(recipe) && !snackRecipes.includes(recipe),
+  );
+
+  return {
+    recipesText: buildRecipeCsvText(mainRecipes),
+    ingredientsText: buildCsvText([
+      INGREDIENT_EXPORT_HEADERS,
+      ...catalog.ingredients.map((ingredient) => [
+        ingredient.ingredientId,
+        ingredient.recipeId,
+        ingredient.recipeName,
+        ingredient.ingredientName,
+        ingredient.category,
+        String(ingredient.quantity),
+        ingredient.unit,
+      ]),
+    ]),
+    breakfastsText: buildRecipeCsvText(breakfastRecipes),
+    snacksText: buildRecipeCsvText(snackRecipes),
+  };
+}
+
 export async function loadPublicCatalog(
   recipesCsvUrl: string,
   ingredientsCsvUrl: string,
@@ -35,6 +87,17 @@ export async function loadPublicCatalog(
 
     throw error;
   }
+}
+
+export function loadCatalogFromCsvTexts(
+  recipesText: string,
+  ingredientsText: string,
+  extraRecipeTexts: readonly string[] = [],
+): Catalog {
+  return normalizeCatalog({
+    recipes: [recipesText, ...extraRecipeTexts].flatMap((text) => parseCsv(text).map(mapRecipe)),
+    ingredients: parseCsv(ingredientsText).map(mapIngredient),
+  });
 }
 
 export async function loadGoogleSheetsCatalog(
@@ -84,6 +147,44 @@ export async function loadGoogleSheetsCatalog(
 
     throw error;
   }
+}
+
+function buildRecipeCsvText(recipes: readonly Recipe[]): string {
+  return buildCsvText([
+    RECIPE_EXPORT_HEADERS,
+    ...recipes.map((recipe) => [
+      recipe.id,
+      recipe.name,
+      recipe.category,
+      recipe.allowedMealTypes.map(formatMealType).join(', '),
+      String(recipe.servings),
+      recipe.notes ?? '',
+    ]),
+  ]);
+}
+
+function buildCsvText(rows: readonly (readonly string[])[]): string {
+  return `${rows.map((row) => row.map(escapeCsvCell).join(',')).join('\n')}\n`;
+}
+
+function escapeCsvCell(value: string): string {
+  if (!/[",\n\r]/.test(value)) {
+    return value;
+  }
+
+  return `"${value.replace(/"/g, '""')}"`;
+}
+
+function formatMealType(mealType: MealType): string {
+  const labels: Record<MealType, string> = {
+    breakfast: 'Desayuno',
+    morningSnack: 'Aperitivo',
+    lunch: 'Comida',
+    afternoonSnack: 'Merienda',
+    dinner: 'Cena',
+  };
+
+  return labels[mealType];
 }
 
 function fetchText(url: string): Promise<string> {
@@ -185,7 +286,7 @@ function normalizeHeader(header: string): string {
 
 function mapRecipe(row: CsvRow): Recipe {
   return {
-    id: readField(row, ['id', 'recipe_id', 'receta_id', 'id_receta']),
+    id: readField(row, ['id', 'recipe_id', 'receta_id', 'id_receta', 'id_desayuno', 'id_snack']),
     name: readField(row, [
       'name',
       'nombre',
@@ -193,13 +294,28 @@ function mapRecipe(row: CsvRow): Recipe {
       'recipe_name',
       'nombre_receta',
       'plato_normalizado',
+      'desayuno_normalizado',
+      'snack_normalizado',
     ]),
-    category: readOptionalField(row, ['category', 'categoria', 'tipo']) ?? '',
+    category: readOptionalField(row, ['category', 'categoria', 'tipo', 'tipo_consolidado']) ?? '',
     allowedMealTypes: parseAllowedMealTypes(
-      readOptionalField(row, ['meal_type', 'momento_comida', 'momento', 'franja']),
+      readOptionalField(row, [
+        'meal_type',
+        'momento_comida',
+        'momento',
+        'franja',
+        'tipo_consolidado',
+        'id_desayuno',
+        'id_snack',
+      ]),
     ),
     servings: toPositiveNumber(readOptionalField(row, ['servings', 'raciones', 'porciones']), 1),
-    notes: readOptionalField(row, ['notes', 'notas', 'observaciones']),
+    notes: readOptionalField(row, [
+      'notes',
+      'notas',
+      'observaciones',
+      'observaciones_de_normalizacion',
+    ]),
   };
 }
 
@@ -275,26 +391,48 @@ function parseAllowedMealTypes(value: string | undefined): readonly MealType[] {
     return ['lunch', 'dinner'];
   }
 
+  if (value.startsWith('DES_')) {
+    return ['breakfast'];
+  }
+
+  if (value.startsWith('SNK_')) {
+    return ['morningSnack', 'afternoonSnack'];
+  }
+
   const normalized = value
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
+  const allowsBreakfast = /\b(desayuno|breakfast)\b/.test(normalized);
+  const allowsMorningSnack = /\b(aperitivo|media manana|snack manana|morning snack)\b/.test(
+    normalized,
+  );
   const allowsLunch = /\b(almuerzo|comida|lunch)\b/.test(normalized);
+  const allowsAfternoonSnack = /\b(merienda|snack tarde|afternoon snack)\b/.test(normalized);
   const allowsDinner = /\b(cena|dinner)\b/.test(normalized);
+  const mealTypes: MealType[] = [];
 
-  if (allowsLunch && allowsDinner) {
-    return ['lunch', 'dinner'];
+  if (allowsBreakfast) {
+    mealTypes.push('breakfast');
+  }
+
+  if (allowsMorningSnack) {
+    mealTypes.push('morningSnack');
   }
 
   if (allowsLunch) {
-    return ['lunch'];
+    mealTypes.push('lunch');
+  }
+
+  if (allowsAfternoonSnack) {
+    mealTypes.push('afternoonSnack');
   }
 
   if (allowsDinner) {
-    return ['dinner'];
+    mealTypes.push('dinner');
   }
 
-  return ['lunch', 'dinner'];
+  return mealTypes.length > 0 ? mealTypes : ['lunch', 'dinner'];
 }
 
 function normalizeId(value: string): string {

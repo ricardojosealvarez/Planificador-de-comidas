@@ -1,4 +1,5 @@
-export type MealType = 'lunch' | 'dinner';
+export type MealType = 'breakfast' | 'morningSnack' | 'lunch' | 'afternoonSnack' | 'dinner';
+export type DessertType = 'fruit' | 'yogurt';
 
 export interface Recipe {
   readonly id: string;
@@ -35,11 +36,14 @@ export interface MealSlot {
   readonly date: string;
   readonly mealType: MealType;
   readonly recipeId: string | null;
+  readonly dessert?: DessertType | null;
 }
 
 export interface WeeklyPlan {
   readonly id: string;
   readonly weekStart: string;
+  readonly personName: string;
+  readonly generalNotes: string;
   readonly slots: readonly MealSlot[];
   readonly updatedAt: string;
 }
@@ -56,6 +60,13 @@ export interface ShoppingListItem {
 export interface Catalog {
   readonly recipes: readonly Recipe[];
   readonly ingredients: readonly RecipeIngredient[];
+}
+
+export interface PlanSummary {
+  readonly id: string;
+  readonly weekStart: string;
+  readonly personName: string;
+  readonly updatedAt: string;
 }
 
 export interface AppConfig {

@@ -3,13 +3,18 @@ import type { Catalog, WeeklyPlan } from '../types';
 import {
   buildShoppingList,
   buildShoppingListNote,
+  buildWeeklyPlanCsv,
+  buildWeeklyPlanSpreadsheetHtml,
+  clearPlanSelections,
   createEmptyPlan,
   deserializePlan,
   isRecipeAllowedForMeal,
   mergeLatestPlan,
   sanitizePlanForCatalog,
   serializePlan,
+  setPlanGeneralNotes,
   setSlotRecipe,
+  setSlotDessert,
 } from './planner';
 
 const catalog: Catalog = {
@@ -70,12 +75,77 @@ const catalog: Catalog = {
 };
 
 describe('planner domain', () => {
-  it('crea un plan semanal con comida y cena para siete dias', () => {
+  it('crea un plan semanal con cinco franjas para siete dias', () => {
     const plan = createEmptyPlan('2026-06-15');
 
-    expect(plan.slots).toHaveLength(14);
-    expect(plan.slots[0]).toMatchObject({ date: '2026-06-15', mealType: 'lunch' });
-    expect(plan.slots[13]).toMatchObject({ date: '2026-06-21', mealType: 'dinner' });
+    expect(plan.slots).toHaveLength(35);
+    expect(plan.slots[0]).toMatchObject({ date: '2026-06-15', mealType: 'breakfast' });
+    expect(plan.slots[2]).toMatchObject({
+      date: '2026-06-15',
+      mealType: 'lunch',
+      dessert: 'fruit',
+    });
+    expect(plan.slots[34]).toMatchObject({ date: '2026-06-21', mealType: 'dinner' });
+  });
+
+  it('borra recetas y postres manteniendo persona y semana', () => {
+    let plan = createEmptyPlan('2026-06-15', 'Ana Perez');
+    plan = setSlotRecipe(plan, '2026-06-15', 'lunch', 'r1');
+    plan = setSlotDessert(plan, '2026-06-15', 'lunch', 'yogurt');
+
+    const clearedPlan = clearPlanSelections(plan);
+
+    expect(clearedPlan.weekStart).toBe('2026-06-15');
+    expect(clearedPlan.personName).toBe('Ana Perez');
+    expect(clearedPlan.slots.every((slot) => slot.recipeId === null)).toBe(true);
+    expect(clearedPlan.slots.every((slot) => slot.dessert === null)).toBe(true);
+  });
+
+  it('guarda y recupera notas generales', () => {
+    const plan = setPlanGeneralNotes(createEmptyPlan('2026-06-15'), 'Preparar táper el martes');
+
+    expect(plan.generalNotes).toBe('Preparar táper el martes');
+    expect(deserializePlan(serializePlan(plan)).generalNotes).toBe('Preparar táper el martes');
+  });
+
+  it('actualiza el postre de comida y cena', () => {
+    const plan = setSlotDessert(createEmptyPlan('2026-06-15'), '2026-06-15', 'lunch', 'yogurt');
+
+    expect(
+      plan.slots.find((slot) => slot.date === '2026-06-15' && slot.mealType === 'lunch')?.dessert,
+    ).toBe('yogurt');
+  });
+
+  it('exporta el menu semanal como tabla CSV equivalente al PDF', () => {
+    let plan = createEmptyPlan('2026-06-15', 'Ana Perez');
+    plan = setSlotRecipe(plan, '2026-06-15', 'lunch', 'r1');
+    plan = setSlotDessert(plan, '2026-06-15', 'lunch', 'yogurt');
+    plan = setPlanGeneralNotes(plan, 'Preparar táper');
+
+    expect(buildWeeklyPlanCsv(plan, catalog)).toContain('Planificador de comidas de Ana Perez');
+    expect(buildWeeklyPlanCsv(plan, catalog)).toContain(
+      'Dia,Desayuno,Aperitivo,Comida,Merienda,Cena',
+    );
+    expect(buildWeeklyPlanCsv(plan, catalog)).toContain(
+      'lunes 15/06/2026,,,"Pasta\nPostre: Yogur",,',
+    );
+    expect(buildWeeklyPlanCsv(plan, catalog)).toContain('Notas Generales,Preparar táper');
+  });
+
+  it('exporta una hoja de calculo con cabecera formateada', () => {
+    let plan = createEmptyPlan('2026-06-15', 'Ana Perez');
+    plan = setSlotRecipe(plan, '2026-06-15', 'lunch', 'r1');
+    plan = setSlotDessert(plan, '2026-06-15', 'lunch', 'yogurt');
+
+    const spreadsheetHtml = buildWeeklyPlanSpreadsheetHtml(plan, catalog);
+
+    expect(spreadsheetHtml).toContain(
+      'thead th { background: #1f4e78; color: #ffffff; font-weight: 800; }',
+    );
+    expect(spreadsheetHtml).toContain(
+      '<thead><tr><th>Día</th><th>Desayuno</th><th>Aperitivo</th><th>Comida</th><th>Merienda</th><th>Cena</th></tr></thead>',
+    );
+    expect(spreadsheetHtml).toContain('Pasta\nPostre: Yogur');
   });
 
   it('genera una lista de compra agrupada por ingrediente', () => {
