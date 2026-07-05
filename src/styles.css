@@ -65,12 +65,32 @@ select {
   width: 100%;
 }
 
+.app-title-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 4px;
+}
+
 .topbar h1 {
   color: #f7fffb;
   font-size: 1.7rem;
   letter-spacing: 0;
   line-height: 1.1;
-  margin: 0 0 4px;
+  margin: 0;
+}
+
+.version-badge {
+  background: rgba(93, 228, 158, 0.12);
+  border: 1px solid rgba(93, 228, 158, 0.28);
+  border-radius: 999px;
+  color: #8ef0b8;
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1;
+  padding: 6px 9px;
+  white-space: nowrap;
 }
 
 .topbar p {

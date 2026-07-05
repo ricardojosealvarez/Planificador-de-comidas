@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { APP_VERSION_LABEL } from './appVersion';
 import { exportCatalogToCsvTexts, loadCatalogFromCsvTexts } from './data/catalog';
 import { createLocalStore } from './data/localStore';
 import { generateRandomWeeklyPlan } from './domain/autoPlanner';
@@ -29,7 +30,7 @@ import {
   buildShoppingListNote,
   buildShoppingList,
   buildWeeklyPlanCsv,
-  buildWeeklyPlanSpreadsheetHtml,
+  buildWeeklyPlanXlsx,
   clearPlanSelections,
   createEmptyPlan,
   filterPlanSummaries,
@@ -625,25 +626,29 @@ export default function App() {
   }
 
   async function exportPlanExcel() {
-    const filename = `menu-semanal-${plan.weekStart}.xls`;
-    const spreadsheetHtml = buildWeeklyPlanSpreadsheetHtml(plan, catalog);
+    const filename = `menu-semanal-${plan.weekStart}.xlsx`;
+    const xlsxBytes = buildWeeklyPlanXlsx(plan, catalog);
 
     try {
       if (isTauriRuntime()) {
         const { invoke } = await import('@tauri-apps/api/core');
-        await invoke<string>('save_html_report_to_downloads', {
+        await invoke<string>('save_pdf_to_downloads', {
           filename,
-          html: spreadsheetHtml,
+          bytes: Array.from(xlsxBytes),
           openAfterSave: false,
         });
-        setStatus('Menú semanal exportado en Excel en Descargas');
+        setStatus('Menú semanal exportado en XLSX en Descargas');
         return;
       }
 
-      downloadTextFile(filename, spreadsheetHtml, 'application/vnd.ms-excel;charset=utf-8');
-      setStatus('Menú semanal exportado en Excel');
+      downloadBinaryFile(
+        filename,
+        xlsxBytes,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      setStatus('Menú semanal exportado en XLSX');
     } catch (error) {
-      setStatus(readErrorMessage(error, 'No se pudo exportar el menú semanal en Excel'));
+      setStatus(readErrorMessage(error, 'No se pudo exportar el menú semanal en XLSX'));
     }
   }
 
@@ -651,7 +656,10 @@ export default function App() {
     <main className="app-shell">
       <header className="topbar">
         <div>
-          <h1>{formatPlanTitle(plan.personName)}</h1>
+          <div className="app-title-row">
+            <h1>{formatPlanTitle(plan.personName)}</h1>
+            <span className="version-badge">{APP_VERSION_LABEL}</span>
+          </div>
           <p>{status}</p>
         </div>
         <div className="topbar-actions">
@@ -1754,6 +1762,16 @@ function formatShoppingQuantity(quantity: number, unit: string): string {
 }
 
 function downloadTextFile(filename: string, content: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement('a');
+
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function downloadBinaryFile(filename: string, content: Uint8Array, type: string): void {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const link = document.createElement('a');
 

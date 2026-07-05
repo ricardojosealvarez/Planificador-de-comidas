@@ -4,7 +4,7 @@ import {
   buildShoppingList,
   buildShoppingListNote,
   buildWeeklyPlanCsv,
-  buildWeeklyPlanSpreadsheetHtml,
+  buildWeeklyPlanXlsx,
   clearPlanSelections,
   createEmptyPlan,
   deserializePlan,
@@ -127,25 +127,37 @@ describe('planner domain', () => {
       'Dia,Desayuno,Aperitivo,Comida,Merienda,Cena',
     );
     expect(buildWeeklyPlanCsv(plan, catalog)).toContain(
-      'lunes 15/06/2026,,,"Pasta\nPostre: Yogur",,',
+      '"lunes\n15/06/2026",,,"Pasta\nPostre: Yogur",,',
     );
     expect(buildWeeklyPlanCsv(plan, catalog)).toContain('Notas Generales,Preparar táper');
   });
 
-  it('exporta una hoja de calculo con cabecera formateada', () => {
+  it('exporta un XLSX con cabecera formateada y dia multilínea', () => {
     let plan = createEmptyPlan('2026-06-15', 'Ana Perez');
     plan = setSlotRecipe(plan, '2026-06-15', 'lunch', 'r1');
     plan = setSlotDessert(plan, '2026-06-15', 'lunch', 'yogurt');
 
-    const spreadsheetHtml = buildWeeklyPlanSpreadsheetHtml(plan, catalog);
+    const xlsxBytes = buildWeeklyPlanXlsx(plan, catalog);
+    const xlsxText = new TextDecoder().decode(xlsxBytes);
 
-    expect(spreadsheetHtml).toContain(
-      'thead th { background: #1f4e78; color: #ffffff; font-weight: 800; }',
+    expect(
+      Array.from(xlsxBytes.slice(0, 2))
+        .map((byte) => String.fromCharCode(byte))
+        .join(''),
+    ).toBe('PK');
+    expect(xlsxText).toContain('xl/worksheets/sheet1.xml');
+    expect(xlsxText).toContain('xl/styles.xml');
+    expect(xlsxText).toContain('<fgColor rgb="FF1F4E78"/>');
+    expect(xlsxText).toContain(
+      '<c r="A4" s="1" t="inlineStr"><is><t xml:space="preserve">Día</t></is></c>',
     );
-    expect(spreadsheetHtml).toContain(
-      '<thead><tr><th>Día</th><th>Desayuno</th><th>Aperitivo</th><th>Comida</th><th>Merienda</th><th>Cena</th></tr></thead>',
+    expect(xlsxText).toContain(
+      '<c r="B4" s="1" t="inlineStr"><is><t xml:space="preserve">Desayuno</t></is></c>',
     );
-    expect(spreadsheetHtml).toContain('Pasta\nPostre: Yogur');
+    expect(xlsxText).toContain(
+      '<c r="A5" s="4" t="inlineStr"><is><t xml:space="preserve">lunes&#10;15/06/2026</t></is></c>',
+    );
+    expect(xlsxText).toContain('Pasta&#10;Postre: Yogur');
   });
 
   it('genera una lista de compra agrupada por ingrediente', () => {
