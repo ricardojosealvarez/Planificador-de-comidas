@@ -467,6 +467,14 @@ select:focus-visible {
   transform: translateY(-1px);
 }
 
+.recipe-card[draggable='true'] {
+  cursor: grab;
+}
+
+.recipe-card[draggable='true']:active {
+  cursor: grabbing;
+}
+
 .recipe-card span {
   font-size: 0.92rem;
   font-weight: 800;
@@ -552,6 +560,12 @@ select:focus-visible {
   gap: 9px;
   min-width: 0;
   padding: clamp(10px, 0.75vw, 14px);
+}
+
+.meal-slot.drag-over {
+  background: rgba(25, 54, 42, 0.96);
+  border-color: rgba(91, 228, 158, 0.72);
+  box-shadow: 0 0 0 2px rgba(91, 228, 158, 0.18);
 }
 
 .meal-slot-header {

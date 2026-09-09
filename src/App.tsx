@@ -1023,6 +1023,11 @@ export default function App() {
                 <button
                   key={recipe.id}
                   className={recipe.id === activeRecipeId ? 'recipe-card selected' : 'recipe-card'}
+                  draggable
+                  onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = 'copy';
+                    event.dataTransfer.setData('text/plain', recipe.id);
+                  }}
                   onClick={() => setActiveRecipeId(recipe.id)}
                 >
                   <span>{recipe.name}</span>
@@ -1295,6 +1300,7 @@ function MealSlotCard({
 }: MealSlotCardProps) {
   const [mealQuery, setMealQuery] = useState('');
   const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
   const allowedRecipes = recipes.filter((recipe) => isRecipeAllowedForMeal(recipe, mealType));
   const canAssignActiveRecipe = Boolean(
     activeRecipeId && activeRecipe && isRecipeAllowedForMeal(activeRecipe, mealType),
@@ -1304,7 +1310,25 @@ function MealSlotCard({
   const filteredMealRecipes = filterMealRecipes(allowedRecipes, mealQuery).slice(0, 24);
 
   return (
-    <div className="meal-slot">
+    <div
+      className={isDragOver ? 'meal-slot drag-over' : 'meal-slot'}
+      data-date={date}
+      data-meal-type={mealType}
+      onDragOver={(event) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+        setIsDragOver(true);
+      }}
+      onDragLeave={() => setIsDragOver(false)}
+      onDrop={(event) => {
+        event.preventDefault();
+        setIsDragOver(false);
+        const recipeId = event.dataTransfer.getData('text/plain');
+        if (recipeId) {
+          onAssign(date, mealType, recipeId);
+        }
+      }}
+    >
       <div className="meal-slot-header">
         <span>{MEAL_LABELS[mealType]}</span>
         <button

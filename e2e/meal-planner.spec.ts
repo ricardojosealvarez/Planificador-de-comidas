@@ -104,6 +104,18 @@ test('planifica una comida, conecta Google y guarda el plan', async ({ page }) =
   await expect(page.getByText('Plan guardado en Google Sheets')).toBeVisible();
 });
 
+test('expone recetas arrastrables y destinos de planificación por día y comida', async ({
+  page,
+}) => {
+  await page.goto('/');
+
+  await expect(page.getByRole('heading', { name: 'Planificador de comidas' })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: 'Lentejas con verduras Guiso · 1 raciones · Almuerzo' }),
+  ).toHaveAttribute('draggable', 'true');
+  await expect(page.locator('[data-date="2026-06-15"][data-meal-type="lunch"]')).toHaveCount(1);
+});
+
 test('rellena la semana completa automaticamente respetando almuerzo y cena', async ({ page }) => {
   await page.goto('/');
 
