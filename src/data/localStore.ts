@@ -8,6 +8,7 @@ import type {
   RecipeIngredient,
   WeeklyPlan,
 } from '../types';
+import { mergeCatalogPreservingExisting, type CatalogMergeResult } from './catalog';
 import { sampleCatalog } from './sampleCatalog';
 
 const DB_URL = 'sqlite:meal-planner.db';
@@ -24,6 +25,7 @@ declare global {
 export interface LocalStore {
   readonly loadCatalog: () => Promise<Catalog>;
   readonly saveCatalog: (catalog: Catalog) => Promise<void>;
+  readonly addCatalogEntries: (catalog: Catalog) => Promise<CatalogMergeResult>;
   readonly loadPlan: (weekStart: string) => Promise<WeeklyPlan | null>;
   readonly loadPlanTemplate: (id: string) => Promise<WeeklyPlan | null>;
   readonly listPlanTemplates: () => Promise<readonly PlanSummary[]>;
@@ -52,16 +54,7 @@ function createSqliteStore(): LocalStore {
     async loadCatalog() {
       const db = await getDatabase();
       await seedCatalogIfEmpty(db);
-
-      const [recipes, ingredients] = await Promise.all([
-        db.select<RecipeRow[]>('SELECT * FROM recipes ORDER BY name'),
-        db.select<IngredientRow[]>('SELECT * FROM recipe_ingredients ORDER BY ingredient_name'),
-      ]);
-
-      return {
-        recipes: recipes.map(mapRecipeRow),
-        ingredients: ingredients.map(mapIngredientRow),
-      };
+      return readSqliteCatalog(db);
     },
     async saveCatalog(catalog) {
       const db = await getDatabase();
@@ -101,6 +94,48 @@ function createSqliteStore(): LocalStore {
           ],
         );
       }
+    },
+    async addCatalogEntries(catalog) {
+      const db = await getDatabase();
+      await seedCatalogIfEmpty(db);
+      const mergeResult = mergeCatalogPreservingExisting(await readSqliteCatalog(db), catalog);
+
+      for (const recipe of mergeResult.addedRecipes) {
+        await db.execute(
+          'INSERT OR IGNORE INTO recipes (id, name, category, allowed_meal_types, servings, notes) VALUES ($1, $2, $3, $4, $5, $6)',
+          [
+            recipe.id,
+            recipe.name,
+            recipe.category,
+            JSON.stringify(recipe.allowedMealTypes),
+            recipe.servings,
+            recipe.notes ?? null,
+          ],
+        );
+      }
+
+      for (const ingredient of mergeResult.addedIngredients) {
+        await db.execute(
+          `INSERT OR IGNORE INTO recipe_ingredients
+             (recipe_id, ingredient_id, recipe_name, ingredient_name, category, quantity, unit)
+           SELECT $1, $2, $3, $4, $5, $6, $7
+           WHERE EXISTS (SELECT 1 FROM recipes WHERE id = $1)
+             AND NOT EXISTS (
+               SELECT 1 FROM recipe_ingredients WHERE recipe_id = $1 AND ingredient_id = $2
+             )`,
+          [
+            ingredient.recipeId,
+            ingredient.ingredientId,
+            ingredient.recipeName,
+            ingredient.ingredientName,
+            ingredient.category,
+            ingredient.quantity,
+            ingredient.unit,
+          ],
+        );
+      }
+
+      return mergeResult;
     },
     async loadPlan(weekStart) {
       const db = await getDatabase();
@@ -165,17 +200,15 @@ function createSqliteStore(): LocalStore {
 function createWebStore(): LocalStore {
   return {
     async loadCatalog() {
-      const rawCatalog = localStorage.getItem(WEB_CATALOG_KEY);
-
-      if (!rawCatalog) {
-        localStorage.setItem(WEB_CATALOG_KEY, JSON.stringify(sampleCatalog));
-        return sampleCatalog;
-      }
-
-      return JSON.parse(rawCatalog) as Catalog;
+      return readWebCatalog();
     },
     async saveCatalog(catalog) {
       localStorage.setItem(WEB_CATALOG_KEY, JSON.stringify(catalog));
+    },
+    async addCatalogEntries(catalog) {
+      const mergeResult = mergeCatalogPreservingExisting(readWebCatalog(), catalog);
+      localStorage.setItem(WEB_CATALOG_KEY, JSON.stringify(mergeResult.catalog));
+      return mergeResult;
     },
     async loadPlan(weekStart) {
       const rawPlan = localStorage.getItem(`${WEB_PLAN_PREFIX}${weekStart}`);
@@ -196,8 +229,8 @@ function createWebStore(): LocalStore {
         .sort((first, second) => second.updatedAt.localeCompare(first.updatedAt));
     },
     async savePlan(plan) {
-      localStorage.setItem(`${WEB_PLAN_PREFIX}${plan.weekStart}`, serializePlan(plan));
       const templates = readWebTemplates().filter((template) => template.id !== plan.id);
+      localStorage.setItem(`${WEB_PLAN_PREFIX}${plan.weekStart}`, serializePlan(plan));
       localStorage.setItem(WEB_TEMPLATE_KEY, JSON.stringify([plan, ...templates]));
     },
     async deletePlan(weekStart) {
@@ -208,6 +241,17 @@ function createWebStore(): LocalStore {
       localStorage.setItem(WEB_TEMPLATE_KEY, JSON.stringify(templates));
     },
   };
+}
+
+function readWebCatalog(): Catalog {
+  const rawCatalog = localStorage.getItem(WEB_CATALOG_KEY);
+
+  if (!rawCatalog) {
+    localStorage.setItem(WEB_CATALOG_KEY, JSON.stringify(sampleCatalog));
+    return sampleCatalog;
+  }
+
+  return JSON.parse(rawCatalog) as Catalog;
 }
 
 function readWebTemplates(): WeeklyPlan[] {
@@ -222,8 +266,7 @@ function readWebTemplates(): WeeklyPlan[] {
       deserializePlan(serializePlan(template)),
     );
   } catch {
-    localStorage.removeItem(WEB_TEMPLATE_KEY);
-    return [];
+    throw new Error('No se pudieron leer las plantillas guardadas. Los datos se han conservado.');
   }
 }
 
@@ -236,6 +279,18 @@ async function seedCatalogIfEmpty(db: Database): Promise<void> {
 
   const store = createSqliteSeeder(db);
   await store.saveCatalog(sampleCatalog);
+}
+
+async function readSqliteCatalog(db: Database): Promise<Catalog> {
+  const [recipes, ingredients] = await Promise.all([
+    db.select<RecipeRow[]>('SELECT * FROM recipes ORDER BY name'),
+    db.select<IngredientRow[]>('SELECT * FROM recipe_ingredients ORDER BY ingredient_name'),
+  ]);
+
+  return {
+    recipes: recipes.map(mapRecipeRow),
+    ingredients: ingredients.map(mapIngredientRow),
+  };
 }
 
 function createSqliteSeeder(db: Database): Pick<LocalStore, 'saveCatalog'> {

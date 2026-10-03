@@ -12,6 +12,12 @@ export interface CatalogCsvTexts {
   readonly snacksText: string;
 }
 
+export interface CatalogMergeResult {
+  readonly catalog: Catalog;
+  readonly addedRecipes: readonly Recipe[];
+  readonly addedIngredients: readonly RecipeIngredient[];
+}
+
 const RECIPE_EXPORT_HEADERS = ['id', 'name', 'category', 'meal_type', 'servings', 'notes'] as const;
 const INGREDIENT_EXPORT_HEADERS = [
   'ingredient_id',
@@ -98,6 +104,53 @@ export function loadCatalogFromCsvTexts(
     recipes: [recipesText, ...extraRecipeTexts].flatMap((text) => parseCsv(text).map(mapRecipe)),
     ingredients: parseCsv(ingredientsText).map(mapIngredient),
   });
+}
+
+export function mergeCatalogPreservingExisting(
+  existingCatalog: Catalog,
+  incomingCatalog: Catalog,
+): CatalogMergeResult {
+  const knownRecipeIds = new Set(existingCatalog.recipes.map((recipe) => recipe.id));
+  const addedRecipes: Recipe[] = [];
+
+  for (const recipe of incomingCatalog.recipes) {
+    if (knownRecipeIds.has(recipe.id)) {
+      continue;
+    }
+
+    knownRecipeIds.add(recipe.id);
+    addedRecipes.push(recipe);
+  }
+
+  const recipes = [...existingCatalog.recipes, ...addedRecipes];
+  const recipeNamesById = new Map(recipes.map((recipe) => [recipe.id, recipe.name]));
+  const knownIngredientKeys = new Set(existingCatalog.ingredients.map(getIngredientKey));
+  const addedIngredients: RecipeIngredient[] = [];
+
+  for (const ingredient of incomingCatalog.ingredients) {
+    const recipeName = recipeNamesById.get(ingredient.recipeId);
+    const ingredientKey = getIngredientKey(ingredient);
+
+    if (!recipeName || knownIngredientKeys.has(ingredientKey)) {
+      continue;
+    }
+
+    knownIngredientKeys.add(ingredientKey);
+    addedIngredients.push({ ...ingredient, recipeName });
+  }
+
+  return {
+    catalog: {
+      recipes,
+      ingredients: [...existingCatalog.ingredients, ...addedIngredients],
+    },
+    addedRecipes,
+    addedIngredients,
+  };
+}
+
+function getIngredientKey(ingredient: RecipeIngredient): string {
+  return JSON.stringify([ingredient.recipeId, ingredient.ingredientId]);
 }
 
 export async function loadGoogleSheetsCatalog(

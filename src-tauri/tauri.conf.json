@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Planificador de comidas",
-  "version": "0.1.0",
+  "version": "../package.json",
   "identifier": "com.ricardo.planificadorcomidas",
   "build": {
     "frontendDist": "../dist",
@@ -33,6 +33,14 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "windows": {
+      "wix": {
+        "upgradeCode": "214fb332-ff67-5661-8ef8-83922ed48190"
+      },
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
     "android": {
       "debugApplicationIdSuffix": ".debug"
     }

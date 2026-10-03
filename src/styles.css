@@ -126,12 +126,17 @@ select {
 }
 
 .week-control input,
+.week-control select,
 .search-box input {
   background: transparent;
   border: 0;
   color: #edf7f2;
   min-width: 0;
   outline: 0;
+}
+
+.print-layout-control select {
+  cursor: pointer;
 }
 
 .import-controls {
@@ -1299,4 +1304,123 @@ select:focus-visible {
 
 .ingredient-editor-item.selected {
   border-color: rgba(91, 228, 158, 0.44);
+}
+
+@page landscape-plan {
+  margin: 6mm;
+  size: A4 landscape;
+}
+
+@page portrait-plan {
+  margin: 6mm;
+  size: A4 portrait;
+}
+
+@media print {
+  .print-export--landscape {
+    page: landscape-plan;
+  }
+
+  .print-export--portrait {
+    --print-cell-padding: 1.1mm;
+    --print-font-size: 8.5pt;
+    height: 285mm;
+    page: portrait-plan;
+    width: 198mm;
+  }
+
+  .print-export--landscape .print-landscape-table {
+    height: 170mm;
+    width: 285mm;
+  }
+
+  .print-export--landscape.has-notes .print-landscape-table {
+    height: 156mm;
+  }
+
+  .print-export--portrait .print-light-meals {
+    border: 1px solid #9ca3af;
+    margin-bottom: 3mm;
+    min-height: 68mm;
+  }
+
+  .print-export--portrait .print-light-meals > h2 {
+    background: #1f4e78;
+    color: #ffffff;
+    font-size: calc(var(--print-font-size) + 1pt);
+    letter-spacing: 0.02em;
+    line-height: 1.15;
+    margin: 0;
+    padding: 1.25mm 2mm;
+    text-align: center;
+  }
+
+  .print-export--portrait .print-light-meals-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .print-export--portrait .print-light-meal {
+    min-width: 0;
+    padding: 1.4mm 1.8mm 1.6mm;
+  }
+
+  .print-export--portrait .print-light-meal + .print-light-meal {
+    border-left: 1px solid #9ca3af;
+  }
+
+  .print-export--portrait .print-light-meal h3 {
+    color: #111827;
+    font-size: calc(var(--print-font-size) + 0.4pt);
+    line-height: 1.15;
+    margin: 0 0 1mm;
+  }
+
+  .print-export--portrait .print-light-meal ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .print-export--portrait .print-light-meal li {
+    border-top: 1px solid #d1d5db;
+    display: grid;
+    font-size: var(--print-font-size);
+    gap: 1mm;
+    grid-template-columns: 8mm minmax(0, 1fr);
+    line-height: 1.12;
+    padding: 0.75mm 0;
+  }
+
+  .print-export--portrait .print-light-meal li:first-child {
+    border-top: 0;
+  }
+
+  .print-export--portrait .print-light-meal li strong {
+    color: #374151;
+    text-transform: capitalize;
+  }
+
+  .print-export--portrait .print-light-meal li span {
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+
+  .print-export--portrait .print-main-meals-table {
+    height: 170mm;
+    width: 198mm;
+  }
+
+  .print-export--portrait.has-notes .print-main-meals-table {
+    height: 156mm;
+  }
+
+  .print-export--portrait .print-portrait-day-column,
+  .print-export--portrait .print-main-meals-table tbody th {
+    width: 28mm;
+  }
+
+  .print-export--portrait .print-portrait-main-column {
+    width: 85mm;
+  }
 }

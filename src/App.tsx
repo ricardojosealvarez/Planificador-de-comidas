@@ -41,6 +41,7 @@ import {
   setSlotDessert,
   setSlotRecipe,
 } from './domain/planner';
+import { buildPrintableHtml, type PrintLayout } from './printLayout';
 import type {
   Catalog,
   DessertType,
@@ -75,6 +76,7 @@ export default function App() {
   const [snacksFile, setSnacksFile] = useState<File | null>(null);
   const [isImportPanelCollapsed, setIsImportPanelCollapsed] = useState(false);
   const [isShoppingPanelCollapsed, setIsShoppingPanelCollapsed] = useState(false);
+  const [printLayout, setPrintLayout] = useState<PrintLayout>('landscape');
   const localStore = useMemo(() => createLocalStore(), []);
 
   useEffect(() => {
@@ -206,17 +208,22 @@ export default function App() {
           .filter((file): file is File => Boolean(file))
           .map((file) => file.text()),
       );
-      const nextCatalog = loadCatalogFromCsvTexts(recipesText, ingredientsText, extraRecipeTexts);
-      const nextPlan = sanitizePlanForCatalog(plan, nextCatalog);
+      const importedCatalog = loadCatalogFromCsvTexts(
+        recipesText,
+        ingredientsText,
+        extraRecipeTexts,
+      );
+      const importResult = await localStore.addCatalogEntries(importedCatalog);
 
-      await localStore.saveCatalog(nextCatalog);
-      await localStore.savePlan(nextPlan);
-
-      setCatalog(nextCatalog);
-      setPlan(nextPlan);
-      setActiveRecipeId(nextCatalog.recipes[0]?.id ?? null);
-      setPlanSummaries(await localStore.listPlanTemplates());
-      setStatus(`Catálogo importado: ${nextCatalog.recipes.length} recetas`);
+      setCatalog(importResult.catalog);
+      setActiveRecipeId(
+        (currentRecipeId) =>
+          currentRecipeId ??
+          importResult.addedRecipes[0]?.id ??
+          importResult.catalog.recipes[0]?.id ??
+          null,
+      );
+      setStatus(formatCatalogImportStatus(importResult));
     } catch (error) {
       setStatus(readErrorMessage(error, 'No se pudo importar el catálogo'));
     } finally {
@@ -587,7 +594,7 @@ export default function App() {
         const { invoke } = await import('@tauri-apps/api/core');
         const path = await invoke<string>('save_html_report_to_downloads', {
           filename: `planificador-comidas-${plan.weekStart}.html`,
-          html: createPrintablePlanHtml(title),
+          html: createPrintablePlanHtml(title, printLayout),
           openAfterSave: true,
         });
 
@@ -595,7 +602,7 @@ export default function App() {
         return;
       }
 
-      printPlanTemplate(title);
+      printPlanTemplate(title, printLayout);
       setStatus('Plantilla PDF preparada. Usa Guardar como PDF en el diálogo de impresión');
     } catch (error) {
       setStatus(readErrorMessage(error, 'No se pudo preparar la impresión'));
@@ -686,6 +693,17 @@ export default function App() {
             {isBusy ? <Loader2 className="spin" size={17} /> : <Database size={17} />}
             Local
           </button>
+          <label className="week-control print-layout-control">
+            <span>Formato PDF</span>
+            <select
+              aria-label="Formato de página PDF"
+              value={printLayout}
+              onChange={(event) => setPrintLayout(event.target.value as PrintLayout)}
+            >
+              <option value="landscape">Horizontal</option>
+              <option value="portrait">Vertical</option>
+            </select>
+          </label>
           <button className="secondary-button" onClick={exportPlanPdf}>
             <FileText size={17} />
             Exportar PDF
@@ -952,7 +970,7 @@ export default function App() {
                     disabled={isBusy || !recipesFile || !ingredientsFile}
                   >
                     <FileUp size={16} />
-                    Importar CSV
+                    Importar datos nuevos
                   </button>
                   <button
                     className="secondary-button import-button"
@@ -1145,7 +1163,14 @@ export default function App() {
       </section>
 
       <section
-        className={plan.generalNotes.trim() ? 'print-export has-notes' : 'print-export'}
+        className={[
+          'print-export',
+          `print-export--${printLayout}`,
+          plan.generalNotes.trim() ? 'has-notes' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        data-print-layout={printLayout}
         aria-label="Exportación PDF"
       >
         <h1>{formatPlanTitle(plan.personName)}</h1>
@@ -1153,71 +1178,11 @@ export default function App() {
           Semana del {formatPrintHeaderDate(plan.weekStart)} al{' '}
           {formatPrintHeaderDate(addDays(plan.weekStart, 6))}
         </p>
-        <table>
-          <colgroup>
-            <col className="print-day-column" style={{ width: '20mm' }} />
-            {MEAL_TYPES.map((mealType) => (
-              <col
-                className={
-                  mealType === 'lunch' || mealType === 'dinner'
-                    ? 'print-meal-column print-main-meal-column'
-                    : mealType === 'morningSnack'
-                      ? 'print-meal-column print-aperitif-column'
-                      : 'print-meal-column print-light-meal-column'
-                }
-                key={mealType}
-                style={{
-                  width:
-                    mealType === 'lunch' || mealType === 'dinner'
-                      ? '60.6mm'
-                      : mealType === 'morningSnack'
-                        ? '46mm'
-                        : '48.5mm',
-                }}
-              />
-            ))}
-          </colgroup>
-          <thead>
-            <tr>
-              <th className="print-day-header">Día</th>
-              {MEAL_TYPES.map((mealType) => (
-                <th
-                  className={
-                    mealType === 'lunch' || mealType === 'dinner'
-                      ? 'print-main-meal-header'
-                      : mealType === 'morningSnack'
-                        ? 'print-aperitif-header'
-                        : 'print-light-meal-header'
-                  }
-                  key={mealType}
-                >
-                  {MEAL_LABELS[mealType]}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {Array.from({ length: 7 }).map((_, dayIndex) => {
-              const date = addDays(plan.weekStart, dayIndex);
-
-              return (
-                <tr key={date}>
-                  <th>
-                    {new Intl.DateTimeFormat('es-ES', { weekday: 'long' }).format(
-                      new Date(`${date}T00:00:00.000Z`),
-                    )}
-                    <span>{formatDisplayDate(date)}</span>
-                  </th>
-                  {MEAL_TYPES.map((mealType) => (
-                    <td key={`${date}-${mealType}`}>
-                      {formatPrintSlot(plan, recipesById, date, mealType)}
-                    </td>
-                  ))}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        {printLayout === 'landscape' ? (
+          <LandscapePrintTable plan={plan} recipesById={recipesById} />
+        ) : (
+          <PortraitPrintLayout plan={plan} recipesById={recipesById} />
+        )}
         {plan.generalNotes.trim() ? (
           <div className="print-notes">
             <strong>Notas Generales:</strong> {plan.generalNotes.trim()}
@@ -1225,6 +1190,146 @@ export default function App() {
         ) : null}
       </section>
     </main>
+  );
+}
+
+interface PrintTableProps {
+  readonly plan: WeeklyPlan;
+  readonly recipesById: ReadonlyMap<string, Recipe>;
+}
+
+const PORTRAIT_LIGHT_MEALS: readonly { readonly mealType: MealType; readonly label: string }[] = [
+  { mealType: 'breakfast', label: 'Desayuno' },
+  { mealType: 'morningSnack', label: 'Media mañana' },
+  { mealType: 'afternoonSnack', label: 'Merienda' },
+];
+
+const PORTRAIT_MAIN_MEALS: readonly { readonly mealType: MealType; readonly label: string }[] = [
+  { mealType: 'lunch', label: 'Almuerzo' },
+  { mealType: 'dinner', label: 'Cena' },
+];
+
+function LandscapePrintTable({ plan, recipesById }: PrintTableProps) {
+  return (
+    <table className="print-landscape-table">
+      <colgroup>
+        <col className="print-day-column" />
+        {MEAL_TYPES.map((mealType) => (
+          <col
+            className={
+              mealType === 'lunch' || mealType === 'dinner'
+                ? 'print-meal-column print-main-meal-column'
+                : mealType === 'morningSnack'
+                  ? 'print-meal-column print-aperitif-column'
+                  : 'print-meal-column print-light-meal-column'
+            }
+            key={mealType}
+          />
+        ))}
+      </colgroup>
+      <thead>
+        <tr>
+          <th className="print-day-header">Día</th>
+          {MEAL_TYPES.map((mealType) => (
+            <th
+              className={
+                mealType === 'lunch' || mealType === 'dinner'
+                  ? 'print-main-meal-header'
+                  : mealType === 'morningSnack'
+                    ? 'print-aperitif-header'
+                    : 'print-light-meal-header'
+              }
+              key={mealType}
+            >
+              {MEAL_LABELS[mealType]}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {Array.from({ length: 7 }).map((_, dayIndex) => {
+          const date = addDays(plan.weekStart, dayIndex);
+
+          return (
+            <tr key={date}>
+              <th scope="row">
+                {formatPrintWeekday(date, 'long')}
+                <span>{formatDisplayDate(date)}</span>
+              </th>
+              {MEAL_TYPES.map((mealType) => (
+                <td key={`${date}-${mealType}`}>
+                  {formatPrintSlot(plan, recipesById, date, mealType)}
+                </td>
+              ))}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function PortraitPrintLayout({ plan, recipesById }: PrintTableProps) {
+  return (
+    <>
+      <section className="print-light-meals" aria-label="Desayuno, media mañana y merienda">
+        <h2>Desayuno · Media mañana · Merienda</h2>
+        <div className="print-light-meals-grid">
+          {PORTRAIT_LIGHT_MEALS.map(({ mealType, label }) => (
+            <section className="print-light-meal" key={mealType}>
+              <h3>{label}</h3>
+              <ul>
+                {Array.from({ length: 7 }).map((_, dayIndex) => {
+                  const date = addDays(plan.weekStart, dayIndex);
+
+                  return (
+                    <li key={`${date}-${mealType}`}>
+                      <strong>{formatPrintWeekday(date, 'short')}</strong>
+                      <span>{formatPrintSlot(plan, recipesById, date, mealType) || '—'}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </section>
+
+      <table className="print-main-meals-table">
+        <colgroup>
+          <col className="print-portrait-day-column" />
+          <col className="print-portrait-main-column" />
+          <col className="print-portrait-main-column" />
+        </colgroup>
+        <thead>
+          <tr>
+            <th>Día</th>
+            {PORTRAIT_MAIN_MEALS.map(({ mealType, label }) => (
+              <th key={mealType}>{label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {Array.from({ length: 7 }).map((_, dayIndex) => {
+            const date = addDays(plan.weekStart, dayIndex);
+
+            return (
+              <tr key={date}>
+                <th scope="row">
+                  {formatPrintWeekday(date, 'long')}
+                  <span>{formatDisplayDate(date)}</span>
+                </th>
+                {PORTRAIT_MAIN_MEALS.map(({ mealType }) => (
+                  <td key={`${date}-${mealType}`}>
+                    {formatPrintSlot(plan, recipesById, date, mealType)}
+                  </td>
+                ))}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </>
   );
 }
 
@@ -1523,6 +1628,12 @@ function formatPrintHeaderDate(dateIso: string): string {
   }).format(new Date(`${dateIso}T00:00:00.000Z`));
 }
 
+function formatPrintWeekday(dateIso: string, format: 'long' | 'short'): string {
+  return new Intl.DateTimeFormat('es-ES', { weekday: format }).format(
+    new Date(`${dateIso}T00:00:00.000Z`),
+  );
+}
+
 function formatAllowedMeals(mealTypes: readonly MealType[]): string {
   if (!mealTypes || mealTypes.length === 0 || mealTypes.length === MEAL_TYPES.length) {
     return 'Todo el día';
@@ -1579,8 +1690,8 @@ function createEmptyIngredientDraft(): IngredientDraft {
   return { ingredientName: '', category: '', quantity: '1', unit: 'g' };
 }
 
-function printPlanTemplate(title: string): void {
-  const html = createPrintablePlanHtml(title);
+function printPlanTemplate(title: string, layout: PrintLayout): void {
+  const html = createPrintablePlanHtml(title, layout);
   const printWindow = window.open('', '_blank', 'width=1100,height=800');
 
   if (printWindow) {
@@ -1597,110 +1708,14 @@ function printPlanTemplate(title: string): void {
   printFromIframe(html);
 }
 
-function createPrintablePlanHtml(title: string): string {
+function createPrintablePlanHtml(title: string, layout: PrintLayout): string {
   const template = document.querySelector<HTMLElement>('.print-export');
 
   if (!template) {
     throw new Error('No se encontró la plantilla de impresión');
   }
 
-  return buildPrintableHtml(title, template.outerHTML);
-}
-
-function buildPrintableHtml(title: string, bodyHtml: string): string {
-  return `<!doctype html>
-<html lang="es">
-<head>
-<meta charset="utf-8" />
-<title>${escapeHtml(title)}</title>
-<style>
-  @page { margin: 6mm; size: A4 landscape; }
-  * { box-sizing: border-box; }
-  html, body { background: #ffffff !important; color: #111827 !important; margin: 0; padding: 0; }
-  .print-export {
-    --print-cell-padding: 1.35mm;
-    --print-font-size: 9.2pt;
-    --print-subtitle-size: 10pt;
-    --print-title-size: 16pt;
-    color: #111827;
-    display: block !important;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    height: 190mm;
-    overflow: hidden;
-    page-break-after: avoid;
-    page-break-inside: avoid;
-  }
-  .print-export h1 { font-size: var(--print-title-size); line-height: 1.1; margin: 0 0 2mm; }
-  .print-export p { color: #4b5563; font-size: var(--print-subtitle-size); line-height: 1.15; margin: 0 0 3mm; }
-  .print-export table { border-collapse: collapse; height: 170mm; table-layout: fixed; width: 285mm; }
-  .print-export .print-day-column { width: 20mm !important; }
-  .print-export .print-light-meal-column { width: 48.5mm !important; }
-  .print-export .print-aperitif-column { width: 46mm !important; }
-  .print-export .print-main-meal-column { width: 60.6mm !important; }
-  .print-export .print-day-header { width: 20mm !important; }
-  .print-export .print-light-meal-header { width: 48.5mm !important; }
-  .print-export .print-aperitif-header { width: 46mm !important; }
-  .print-export .print-main-meal-header { width: 60.6mm !important; }
-  .print-export th, .print-export td {
-    border: 1px solid #9ca3af;
-    font-size: var(--print-font-size);
-    line-height: 1.12;
-    overflow-wrap: anywhere;
-    padding: var(--print-cell-padding);
-    text-align: left;
-    vertical-align: top;
-    white-space: pre-line;
-    word-break: normal;
-  }
-  .print-export thead th { background: #1f4e78 !important; color: #ffffff !important; font-weight: 800 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .print-export tbody th { background: #f3f4f6 !important; text-transform: capitalize; width: 20mm !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .print-export tbody th span { color: #4b5563 !important; display: block; font-size: 8.2pt; font-weight: 600; margin-top: 1mm; }
-  .print-export .print-notes { border: 1px solid #9ca3af; font-size: var(--print-font-size); line-height: 1.18; margin-top: 2mm; max-height: 12mm; overflow: hidden; padding: 1.2mm; white-space: pre-line; }
-  .print-export .print-notes strong { font-weight: 800; }
-  @media print {
-    .print-export { display: block !important; }
-    .print-export.has-notes table { height: 156mm !important; }
-    .print-export thead th { background: #1f4e78 !important; color: #ffffff !important; font-weight: 800 !important; }
-    .print-export .print-day-column, .print-export tbody th { width: 20mm !important; }
-    .print-export .print-light-meal-column { width: 48.5mm !important; }
-    .print-export .print-aperitif-column { width: 46mm !important; }
-  .print-export .print-aperitif-column { width: 46mm !important; }
-    .print-export .print-main-meal-column { width: 60.6mm !important; }
-    .print-export .print-day-header { width: 20mm !important; }
-    .print-export .print-light-meal-header { width: 48.5mm !important; }
-    .print-export .print-aperitif-header { width: 46mm !important; }
-  .print-export .print-aperitif-header { width: 46mm !important; }
-    .print-export .print-main-meal-header { width: 60.6mm !important; }
-  }
-</style>
-<script>
-  function fitReportToSinglePage() {
-    const report = document.querySelector('.print-export');
-    if (!report) return;
-
-    let fontSize = 9.2;
-    let padding = 1.35;
-    let titleSize = 16;
-    const maxHeight = Math.min(window.innerHeight || 720, 720);
-
-    for (let attempt = 0; attempt < 12 && report.scrollHeight > maxHeight; attempt += 1) {
-      fontSize = Math.max(7.6, fontSize - 0.15);
-      padding = Math.max(0.75, padding - 0.08);
-      titleSize = Math.max(13, titleSize - 0.25);
-      report.style.setProperty('--print-font-size', fontSize + 'pt');
-      report.style.setProperty('--print-cell-padding', padding + 'mm');
-      report.style.setProperty('--print-title-size', titleSize + 'pt');
-    }
-  }
-
-  window.addEventListener('load', () => {
-    fitReportToSinglePage();
-    window.setTimeout(() => window.print(), 350);
-  });
-</script>
-</head>
-<body>${bodyHtml}</body>
-</html>`;
+  return buildPrintableHtml(title, template.outerHTML, layout);
 }
 
 function printFromIframe(html: string): void {
@@ -1731,15 +1746,6 @@ function printFromIframe(html: string): void {
     iframeWindow.print();
     window.setTimeout(() => iframe.remove(), 1000);
   }, 250);
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 }
 
 function formatPlanTitle(personName: string): string {
@@ -1815,4 +1821,18 @@ function readErrorMessage(error: unknown, fallback: string): string {
   }
 
   return fallback;
+}
+
+function formatCatalogImportStatus(importResult: {
+  readonly addedRecipes: readonly Recipe[];
+  readonly addedIngredients: readonly RecipeIngredient[];
+}): string {
+  const recipeCount = importResult.addedRecipes.length;
+  const ingredientCount = importResult.addedIngredients.length;
+
+  if (recipeCount === 0 && ingredientCount === 0) {
+    return 'Importación completada: no había datos nuevos. Se conservaron los datos existentes';
+  }
+
+  return `Importación completada: ${recipeCount} recetas nuevas y ${ingredientCount} ingredientes nuevos. Se conservaron los datos existentes`;
 }

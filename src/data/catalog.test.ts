@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { Catalog } from '../types';
 import {
   exportCatalogToCsvTexts,
   loadCatalogFromCsvTexts,
   loadGoogleSheetsCatalog,
   loadPublicCatalog,
+  mergeCatalogPreservingExisting,
 } from './catalog';
 
 describe('loadCatalogFromCsvTexts', () => {
@@ -51,6 +53,126 @@ describe('loadCatalogFromCsvTexts', () => {
     expect(catalog.recipes.map((recipe) => recipe.id)).toEqual(['REC_001', 'DES_001', 'SNK_001']);
     expect(catalog.recipes[1]?.allowedMealTypes).toEqual(['breakfast']);
     expect(catalog.recipes[2]?.allowedMealTypes).toEqual(['morningSnack']);
+  });
+});
+
+describe('mergeCatalogPreservingExisting', () => {
+  it('conserva datos editados y añade solo IDs nuevos', () => {
+    const existingCatalog: Catalog = {
+      recipes: [
+        {
+          id: 'REC_001',
+          name: 'Lentejas editadas en local',
+          category: 'Receta familiar',
+          allowedMealTypes: ['lunch'],
+          servings: 4,
+          notes: 'Conservar esta versión',
+        },
+        {
+          id: 'custom-1',
+          name: 'Receta creada manualmente',
+          category: 'Personal',
+          allowedMealTypes: ['dinner'],
+          servings: 2,
+        },
+      ],
+      ingredients: [
+        {
+          recipeId: 'REC_001',
+          recipeName: 'Lentejas editadas en local',
+          ingredientId: 'ING_001',
+          ingredientName: 'Lentejas modificadas',
+          category: 'Legumbre',
+          quantity: 250,
+          unit: 'g',
+        },
+      ],
+    };
+    const incomingCatalog: Catalog = {
+      recipes: [
+        {
+          id: 'REC_001',
+          name: 'Lentejas originales del CSV',
+          category: 'Original',
+          allowedMealTypes: ['dinner'],
+          servings: 1,
+        },
+        {
+          id: 'REC_002',
+          name: 'Receta nueva',
+          category: 'Nueva',
+          allowedMealTypes: ['lunch', 'dinner'],
+          servings: 2,
+        },
+        {
+          id: 'REC_002',
+          name: 'Duplicado dentro del CSV',
+          category: 'Duplicada',
+          allowedMealTypes: ['breakfast'],
+          servings: 1,
+        },
+      ],
+      ingredients: [
+        {
+          recipeId: 'REC_001',
+          recipeName: 'Lentejas originales del CSV',
+          ingredientId: 'ING_001',
+          ingredientName: 'Lentejas antiguas',
+          category: 'Original',
+          quantity: 100,
+          unit: 'g',
+        },
+        {
+          recipeId: 'REC_001',
+          recipeName: 'Lentejas originales del CSV',
+          ingredientId: 'ING_002',
+          ingredientName: 'Zanahoria',
+          category: 'Verdura',
+          quantity: 1,
+          unit: 'ud',
+        },
+        {
+          recipeId: 'REC_002',
+          recipeName: 'Receta nueva',
+          ingredientId: 'ING_003',
+          ingredientName: 'Ingrediente nuevo',
+          category: 'Otros',
+          quantity: 2,
+          unit: 'ud',
+        },
+        {
+          recipeId: 'REC_002',
+          recipeName: 'Receta nueva',
+          ingredientId: 'ING_003',
+          ingredientName: 'Duplicado',
+          category: 'Otros',
+          quantity: 99,
+          unit: 'kg',
+        },
+        {
+          recipeId: 'REC_INEXISTENTE',
+          recipeName: 'Sin receta',
+          ingredientId: 'ING_004',
+          ingredientName: 'Huérfano',
+          category: 'Otros',
+          quantity: 1,
+          unit: 'ud',
+        },
+      ],
+    };
+
+    const result = mergeCatalogPreservingExisting(existingCatalog, incomingCatalog);
+
+    expect(result.addedRecipes.map((recipe) => recipe.id)).toEqual(['REC_002']);
+    expect(result.addedIngredients.map((ingredient) => ingredient.ingredientId)).toEqual([
+      'ING_002',
+      'ING_003',
+    ]);
+    expect(result.catalog.recipes.slice(0, 2)).toEqual(existingCatalog.recipes);
+    expect(result.catalog.ingredients[0]).toEqual(existingCatalog.ingredients[0]);
+    expect(result.catalog.ingredients[1]?.recipeName).toBe('Lentejas editadas en local');
+    expect(result.catalog.recipes).toHaveLength(3);
+    expect(result.catalog.ingredients).toHaveLength(3);
   });
 });
 
