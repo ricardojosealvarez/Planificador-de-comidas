@@ -291,7 +291,7 @@ select:focus-visible {
   display: grid;
   flex: 1;
   gap: clamp(12px, 1vw, 20px);
-  grid-template-columns: clamp(240px, 18vw, 360px) minmax(720px, 1fr) clamp(260px, 20vw, 390px);
+  grid-template-columns: clamp(240px, 18vw, 360px) minmax(0, 1fr) clamp(260px, 20vw, 390px);
   min-height: 0;
   width: 100%;
 }
@@ -576,6 +576,7 @@ select:focus-visible {
 .meal-slot-header {
   align-items: center;
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   justify-content: space-between;
 }
@@ -886,6 +887,28 @@ select:focus-visible {
   }
 }
 
+@media (min-width: 761px) and (max-width: 1700px) {
+  .day-column {
+    gap: 8px;
+    grid-template-columns: 60px repeat(5, minmax(112px, 1fr));
+    padding: 8px;
+  }
+
+  .meal-slot {
+    padding: 8px;
+  }
+
+  .meal-slot-header {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .dessert-button {
+    padding: 0 2px;
+  }
+}
+
 @media (max-width: 1180px) {
   .workspace,
   .workspace.import-collapsed,
@@ -902,10 +925,6 @@ select:focus-visible {
 
   .shopping-collapsed .shopping-panel {
     min-height: 58px;
-  }
-
-  .day-column {
-    grid-template-columns: 96px repeat(5, minmax(132px, 1fr));
   }
 }
 

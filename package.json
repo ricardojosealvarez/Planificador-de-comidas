@@ -9,6 +9,7 @@
     "local": "tauri dev",
     "build": "tsc -b && vite build",
     "build:desktop": "tauri build",
+    "build:macos": "CI=true PATH=\"$PATH:${CARGO_HOME:-$HOME/.cargo}/bin\" tauri build --target universal-apple-darwin",
     "lint": "eslint .",
     "format": "prettier --check .",
     "test": "vitest run",

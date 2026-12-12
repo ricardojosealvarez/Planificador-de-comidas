@@ -1,0 +1,60 @@
+name: Build macOS desktop app
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-macos:
+    name: Build universal DMG
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - run: npm clean-install
+      - run: npm run lint
+      - run: npm run format
+      - run: npm test
+      - run: npm run build:macos
+
+      - name: Verify the installer and both architectures
+        working-directory: src-tauri/target/universal-apple-darwin/release/bundle/dmg
+        run: |
+          hdiutil verify ./*.dmg
+          volume=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$volume" ./*.dmg
+          trap 'hdiutil detach "$volume"' EXIT
+          test "$(readlink "$volume/Applications")" = /Applications
+          app="$volume/Planificador de comidas.app"
+          codesign --verify --deep --strict --verbose "$app"
+          executable=$(plutil -extract CFBundleExecutable raw "$app/Contents/Info.plist")
+          for arch in arm64 x86_64; do
+            lipo -verify_arch "$arch" "$app/Contents/MacOS/$executable"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: planificador-comidas-macos-universal
+          if-no-files-found: error
+          path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg

@@ -1,0 +1,26 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "build": {
+    "beforeBuildCommand": "VITE_BASE=./ npm run build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Planificador de comidas",
+        "width": 1440,
+        "height": 900,
+        "center": true,
+        "preventOverflow": true,
+        "dragDropEnabled": false
+      }
+    ]
+  },
+  "bundle": {
+    "targets": ["app", "dmg"],
+    "category": "Lifestyle",
+    "macOS": {
+      "minimumSystemVersion": "12.3",
+      "signingIdentity": "-"
+    }
+  }
+}

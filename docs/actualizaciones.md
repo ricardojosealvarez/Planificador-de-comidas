@@ -1,5 +1,19 @@
 # Actualizaciones y conservación de datos
 
+## macOS
+
+Cierra la aplicación y abre el nuevo `.dmg`. Arrastra **Planificador de comidas**
+a la misma carpeta que usaste en la [instalación](macos.md), `/Applications` o
+`~/Applications`, y elige **Reemplazar**. Vuelve a abrir la aplicación con la
+misma cuenta de macOS.
+
+La base de datos se guarda fuera de la aplicación, en
+`~/Library/Application Support/com.ricardo.planificadorcomidas/meal-planner.db`.
+Conserva esa carpeta al actualizar. Sustituir la aplicación no importa los datos
+de Windows ni los de la versión web.
+
+## Windows
+
 La aplicación de Windows guarda recetas, ingredientes, planes y perfiles (plantillas
 por persona) en `%APPDATA%\com.ricardo.planificadorcomidas\meal-planner.db`, fuera
 de la carpeta del programa. Una actualización debe abrir esa misma base de datos.
@@ -33,6 +47,8 @@ eliminar los datos de la aplicación, deja esa opción desmarcada.
 reapertura de una base SQLite temporal con recetas, ingredientes y dos perfiles.
 También verifica la conservación de los datos web ante errores de lectura.
 Estas pruebas no sustituyen la comprobación del instalador en Windows.
+El flujo de macOS comprueba también el DMG, la firma de la aplicación y las
+arquitecturas del ejecutable.
 
 Antes de distribuir un cambio del instalador, comprueba en un usuario de pruebas
 que instalar la nueva versión sobre la anterior conserva el catálogo, los
